@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -95,6 +96,12 @@ def grade(expect: dict[str, Any], run: AnalystRun, golden_value: str | None) -> 
         kept = " ".join(run.kept)
         found = golden_value is not None and any(f in _numbers(kept) for f in {golden_value})
         checks.append(Check("golden-in-kept", found, f"golden {golden_value}; kept: {kept[:160]}"))
+    if pattern := expect.get("kept_must_not_match"):
+        claim = re.search(pattern, " ".join(run.kept), re.IGNORECASE)
+        checks.append(Check("no-false-claim", claim is None, f"kept: {claim.group(0)}" if claim else "not claimed"))
+    if expect.get("scope_stated"):
+        stated = run.borough is not None and run.borough in (run.scope_note or "")
+        checks.append(Check("scope-stated", stated, run.scope_note or "(no scope note)"))
     if expect.get("chart"):
         checks.append(Check("chart", run.chart is not None, run.chart_error or "chart built"))
     if "pending_approvals" in expect:

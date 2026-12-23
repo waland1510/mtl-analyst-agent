@@ -47,6 +47,8 @@ GOLDEN: list[tuple[tuple[str, ...], str, str]] = [
     ),
 ]
 
+SCOPED_BOROUGH = "{borough} had {trips} trips [R1]."
+
 Script = Callable[[str, list[dict[str, Any]]], str | None]
 
 
@@ -104,7 +106,8 @@ class ScriptedChatClient(FunctionInvocationLayer, ChatMiddlewareLayer, BaseChatC
 
         text = self.final_json(question, results) if self.final_json else None
         if text is None:
-            text = self._narrate(question, results, tool_results)
+            scoped = "Covers only trips that start in" in str(options.get("instructions"))
+            text = self._narrate(question, results, tool_results, scoped)
         return self._response(Message("assistant", [Content.from_text(text)]), messages, "stop")
 
     @staticmethod
@@ -126,13 +129,15 @@ class ScriptedChatClient(FunctionInvocationLayer, ChatMiddlewareLayer, BaseChatC
                 return sql, template
         return GOLDEN[-1][1], GOLDEN[-1][2]
 
-    def _narrate(self, question: str, results: list[dict[str, Any]], tool_results: list[Content]) -> str:
+    def _narrate(self, question: str, results: list[dict[str, Any]], tool_results: list[Content], scoped: bool) -> str:
         first = next((r for r in results if r.get("result_id")), None)
         exported = next((str(r.get("value")) for r in results if "export-" in str(r.get("value"))), None)
         refused = any(c.call_id == "call-export" for c in tool_results) and exported is None
         if first is None or not first.get("rows"):
             return json.dumps({"text": "The data does not answer this question.", "result_ids": [], "chart": None})
         _, template = self._golden(question)
+        if scoped and "{borough}" in template:
+            template = SCOPED_BOROUGH
         row = dict(zip(first["columns"], first["rows"][0], strict=False))
         try:
             text = template.format(**row)

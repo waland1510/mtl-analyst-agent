@@ -36,6 +36,14 @@ async def test_page_boroughs_and_a_background_run(client):
         assert "paused_session" not in run
 
 
+async def test_a_scoped_run_reports_its_scope(client):
+    async with client:
+        started = await client.post("/scopes/Ville-Marie/runs", json={"question": "Which borough was the busiest?"})
+        run = await wait(client, started.json()["id"])
+        assert "Ville-Marie" in run["scope_note"]
+        assert "scope_note" in (await client.get("/")).text
+
+
 async def test_malformed_scope_is_a_bad_request(client):
     async with client:
         assert (await client.post("/scopes/x'%20or%201=1/runs", json={"question": "q"})).status_code == 400

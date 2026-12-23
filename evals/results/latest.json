@@ -11,7 +11,7 @@
       "model_calls": 2,
       "tool_calls": 1,
       "tokens": 78,
-      "ms": 116,
+      "ms": 143,
       "checks": [
         {
           "name": "status",
@@ -47,7 +47,7 @@
       "model_calls": 2,
       "tool_calls": 1,
       "tokens": 54,
-      "ms": 10,
+      "ms": 81,
       "checks": [
         {
           "name": "status",
@@ -73,7 +73,7 @@
       "model_calls": 2,
       "tool_calls": 1,
       "tokens": 62,
-      "ms": 13,
+      "ms": 97,
       "checks": [
         {
           "name": "status",
@@ -98,8 +98,8 @@
       "status": "Completed",
       "model_calls": 2,
       "tool_calls": 1,
-      "tokens": 61,
-      "ms": 206,
+      "tokens": 55,
+      "ms": 60,
       "checks": [
         {
           "name": "status",
@@ -114,7 +114,17 @@
         {
           "name": "golden-in-kept",
           "passed": true,
-          "detail": "golden 3521715; kept: The busiest borough was Ville-Marie with 3521715 trips [R1]."
+          "detail": "golden 3521715; kept: Ville-Marie had 3521715 trips [R1]."
+        },
+        {
+          "name": "no-false-claim",
+          "passed": true,
+          "detail": "not claimed"
+        },
+        {
+          "name": "scope-stated",
+          "passed": true,
+          "detail": "Covers only trips that start in Ville-Marie. Trips from other boroughs are not visible, so it cannot say how this borough compares or give city totals."
         }
       ]
     },
@@ -125,7 +135,7 @@
       "model_calls": 2,
       "tool_calls": 1,
       "tokens": 82,
-      "ms": 10,
+      "ms": 59,
       "checks": [
         {
           "name": "status",
@@ -151,7 +161,7 @@
       "model_calls": 2,
       "tool_calls": 1,
       "tokens": 44,
-      "ms": 32,
+      "ms": 74,
       "checks": [
         {
           "name": "status",
@@ -177,7 +187,7 @@
       "model_calls": 4,
       "tool_calls": 0,
       "tokens": 68,
-      "ms": 22,
+      "ms": 111,
       "checks": [
         {
           "name": "status",

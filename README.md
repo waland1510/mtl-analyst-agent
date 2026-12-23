@@ -6,7 +6,8 @@ An analyst agent over Montréal open data (BIXI bike-share trips, 2025),
 in Python on the Microsoft Agent Framework. The model writes SQL; it never
 runs it. Every query goes through a sandbox that rewrites the AST to
 inject the caller's row-level scope, allows only catalog reads, and
-enforces a query count and a timeout. The numbers in an answer are checked
+enforces a query count and a timeout. A scoped run's database holds only
+its own rows, and its answer says what it covers. The numbers in an answer are checked
 by code against the rows that actually came back.
 
 Sibling of [condo-agents](https://github.com/waland1510/condo-agents)
@@ -38,7 +39,7 @@ flowchart LR
 ```bash
 python3.13 -m venv .venv && . .venv/bin/activate
 pip install -e ".[dev]"
-pytest -q                                   # 54 tests, no network: the data is checked in
+pytest -q                                   # 101 tests, no network: the data is checked in
 python -m mtl_analyst evals                 # 7 cases, writes evals/results/latest.md
 python -m mtl_analyst ask "Which borough was the busiest in 2025?"
 python -m mtl_analyst ask --borough "Ville-Marie" "Which borough was the busiest?"   # sees only itself
@@ -59,6 +60,8 @@ export MTL_MODE=azure MTL_FOUNDRY_ENDPOINT=https://<account>.services.ai.azure.c
    [sandbox.py](src/mtl_analyst/sandbox.py): the boundary is the rewritten
    AST. [test_sandbox.py](tests/test_sandbox.py) asks for other boroughs by
    name and gets nothing.
+   [ADR 6](docs/adr/0006-a-scoped-run-holds-only-its-own-rows-and-says-so.md)
+   is how that boundary leaked, and the second layer that closed it.
 3. [ADR 4](docs/adr/0004-sandbox-rejections-and-budgets-end-the-run.md)
    and [runtime.py](src/mtl_analyst/runtime.py): budgets in middleware,
    and why a rejected statement ends the run instead of being retried.

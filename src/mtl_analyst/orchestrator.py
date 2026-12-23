@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from agent_framework import Agent, AgentSession, Content, Message
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
 
 from .answer import ANSWER_INSTRUCTIONS, Answer, verify
 from .catalog import connect
@@ -62,6 +62,11 @@ class AnalystRun(BaseModel):
     paused_session: dict[str, Any] | None = None
     error: str | None = None
 
+    @computed_field
+    @property
+    def scope_note(self) -> str | None:
+        return Scope(self.borough).note
+
     @staticmethod
     def new_id() -> str:
         return f"run-{time.strftime('%Y%m%d%H%M%S')}-{uuid.uuid4().hex[:6]}"
@@ -108,7 +113,6 @@ class Orchestrator:
         self.exporter = exporter or Exporter()
         self.budget = budget or RunBudget()
         self.observer = observer
-        self.con = connect()
 
     async def start(self, scope: Scope, question: str, *, allow_export: bool = False) -> AnalystRun:
         run = AnalystRun(id=AnalystRun.new_id(), borough=scope.borough, question=question, allow_export=allow_export)
@@ -131,8 +135,10 @@ class Orchestrator:
     async def continue_run(self, run: AnalystRun) -> AnalystRun:
         trace = RunTrace(observer=self.observer)
         baseline = len(run.events)
+        scope = Scope(run.borough)
+        con = connect(scope=scope)
         toolbox = AnalystToolbox(
-            SqlSandbox(self.con.cursor(), Scope(run.borough), QueryBudget(max_queries=self.budget.max_tool_calls)),
+            SqlSandbox(con, scope, QueryBudget(max_queries=self.budget.max_tool_calls)),
             self.exporter,
         )
         for record in run.results:
@@ -140,7 +146,7 @@ class Orchestrator:
 
         agent = Agent(
             self.chat_client,
-            ANSWER_INSTRUCTIONS,
+            "\n".join(filter(None, [ANSWER_INSTRUCTIONS, scope.note])),
             name="analyst",
             tools=toolbox.tools(allow_export=run.allow_export),
             middleware=[BudgetedChat(self.budget, trace, "analyst"), BudgetedTools(self.budget, trace)],
@@ -200,7 +206,7 @@ class Orchestrator:
 
             answer = self._parse_answer(response)
             run.answer = answer
-            verdict = verify(answer, toolbox.results, allowed_free_numbers=_numbers_in(run.question))
+            verdict = verify(answer, toolbox.results, allowed_free_numbers=_numbers_in(run.question), scope=scope)
             run.kept = [s.text for s in verdict.kept]
             run.dropped = [{"sentence": s.text, "reason": why} for s, why in verdict.dropped]
             trace.record("critic", "numbers", detail=f"{len(verdict.kept)} kept, {len(verdict.dropped)} dropped")
@@ -218,6 +224,8 @@ class Orchestrator:
             run.status = "Failed"
             run.error = str(error)
             return self._persist(run, trace, baseline)
+        finally:
+            con.close()
 
     @staticmethod
     def _export_expected_but_not_called(run: AnalystRun, answer: Answer, trace: RunTrace) -> bool:

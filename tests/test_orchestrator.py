@@ -36,6 +36,42 @@ async def test_a_borough_scope_only_sees_itself(tmp_path):
     assert "borough = 'Le Plateau-Mont-Royal'" in run.results[0].sql_executed
 
 
+async def test_a_scoped_run_states_its_scope_and_ranks_no_boroughs(tmp_path):
+    orchestrator = make(tmp_path)
+    run = await orchestrator.start(Scope("Ville-Marie"), "Which borough was the busiest in 2025?")
+
+    assert run.kept == ["Ville-Marie had 3521715 trips [R1]."]
+    assert "Ville-Marie" in run.scope_note
+    assert '"scope_note":' in (tmp_path / "runs" / f"{run.id}.json").read_text()
+    assert orchestrator.store.load(run.id).scope_note == run.scope_note
+
+
+async def test_a_model_that_ignores_its_scope_is_caught_by_the_critic(tmp_path):
+    def overclaim(question, results):
+        return json.dumps({"text": "Ville-Marie was the busiest borough in 2025, with 3,521,715 trips [R1]."})
+
+    run = await make(tmp_path, ScriptedChatClient(final_json=overclaim)).start(
+        Scope("Ville-Marie"), "Which borough was the busiest in 2025?"
+    )
+
+    assert run.kept == []
+    assert "only sees Ville-Marie" in run.dropped[0]["reason"]
+
+
+async def test_a_city_run_has_no_scope_note(tmp_path):
+    assert (await make(tmp_path).start(Scope(), "Which borough was the busiest?")).scope_note is None
+
+
+async def test_a_shadowing_cte_cannot_widen_a_scoped_run(tmp_path):
+    sql = (
+        "with daily_borough as (select * from daily_borough) "
+        "select borough, sum(trips) as trips from daily_borough group by 1 order by 2 desc"
+    )
+    run = await make(tmp_path, ScriptedChatClient(sql_override=sql)).start(Scope(PLATEAU), "Which borough?")
+
+    assert [row[0] for row in run.results[0].rows] == [PLATEAU]
+
+
 async def test_a_wrong_number_is_dropped_not_shown(tmp_path):
     def lie(question, results):
         return json.dumps(

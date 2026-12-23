@@ -10,6 +10,7 @@ from dataclasses import dataclass
 
 from pydantic import BaseModel, Field
 
+from .scope import Scope
 from .tools import StoredResult
 
 ANSWER_INSTRUCTIONS = """
@@ -101,12 +102,38 @@ def split_sentences(text: str) -> list[Sentence]:
     return sentences
 
 
-def verify(answer: Answer, results: list[StoredResult], allowed_free_numbers: set[str] | None = None) -> Verdict:
+_TOP = r"(?:busiest|quietest|top|leading|largest|smallest|highest|lowest|(?:most|least)(?: \w+)?|number one)"
+_RANKS_BOROUGHS = re.compile(
+    rf"\b{_TOP} (?:\w+ )?boroughs?\b"
+    rf"|\bboroughs? (?:with|that had|which had|had) the {_TOP}\b"
+    r"|\b(?:any|all|every|the) (?:other )?boroughs\b|\b(?:any|every) other borough\b",
+    re.IGNORECASE,
+)
+_DECLINES = re.compile(r"\b(?:cannot|can not|unable|not (?:possible|available|visible))\b|n['\u2019]t\b", re.IGNORECASE)
+
+
+def _ranks_unseen_boroughs(sentence: Sentence, cited: list[StoredResult], borough: str) -> bool:
+    """Other boroughs are visible to a scoped run only as destinations, in end_borough."""
+    if _DECLINES.search(sentence.text) or any("end_borough" in r.sql_requested.lower() for r in cited):
+        return False
+    itself = rf"\b{re.escape(borough)} (?:is|was) the {_TOP}(?= (?:in|with|by|at|overall)\b|\s*(?:[,.;\[]|$))"
+    return bool(_RANKS_BOROUGHS.search(sentence.text) or re.search(itself, sentence.text, re.IGNORECASE))
+
+
+def verify(
+    answer: Answer,
+    results: list[StoredResult],
+    allowed_free_numbers: set[str] | None = None,
+    scope: Scope | None = None,
+) -> Verdict:
     """A sentence with numbers must cite a result containing every one of them.
 
     Free numbers are allowed: the data year, any number in the question, and any number the model itself wrote
     into a cited query (a LIMIT or a filter is a choice, not a claim about the data).
+
+    A run scoped to one borough cannot rank boroughs: its rows are right and the claim is still false.
     """
+    borough = scope.borough if scope else None
     allowed = {"2025"} | {_normalize(n) for n in (allowed_free_numbers or set())}
     for result in results:
         allowed |= {_normalize(m.group(0)) for m in _NUMBER.finditer(result.sql_requested)}
@@ -114,11 +141,14 @@ def verify(answer: Answer, results: list[StoredResult], allowed_free_numbers: se
     kept: list[Sentence] = []
     dropped: list[tuple[Sentence, str]] = []
     for sentence in split_sentences(answer.text):
+        cited = [by_id[r] for r in sentence.result_ids if r in by_id]
+        if borough and _ranks_unseen_boroughs(sentence, cited, borough):
+            dropped.append((sentence, f"ranks boroughs, but this run only sees {borough}"))
+            continue
         unexplained = [n for n in sentence.numbers if n not in allowed]
         if not unexplained:
             kept.append(sentence)
             continue
-        cited = [by_id[r] for r in sentence.result_ids if r in by_id]
         if not cited:
             dropped.append((sentence, "states numbers but cites no result"))
             continue

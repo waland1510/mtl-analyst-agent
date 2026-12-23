@@ -1,6 +1,6 @@
 """Tools constructed with the sandbox, and therefore the scope, already bound.
 
-The model chooses SQL; it never sees the boundary.
+The model chooses SQL; it is told the scope but has no way to change it.
 """
 
 from __future__ import annotations

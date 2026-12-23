@@ -1,4 +1,7 @@
-"""Every query the model writes runs through here. The boundary is the rewritten AST, not the prompt."""
+"""Every query the model writes runs through here. The boundary is the rewritten AST, not the prompt.
+
+The connection a run gets holds only its scope's rows (catalog.connect), so a rewrite mistake cannot leak.
+"""
 
 from __future__ import annotations
 
@@ -8,6 +11,8 @@ from dataclasses import dataclass, field
 import duckdb
 import sqlglot
 from sqlglot import exp
+from sqlglot.optimizer.scope import Scope as NameScope
+from sqlglot.optimizer.scope import traverse_scope
 
 from .catalog import TABLES
 from .scope import Scope
@@ -51,6 +56,24 @@ class QueryResult:
     elapsed_ms: float
 
 
+def _cte_references(tree: exp.Expression) -> set[int]:
+    """Ids of the table nodes that name a CTE. Anything not proven to be one is treated as a real table."""
+    try:
+        references = {
+            id(node)
+            for names in traverse_scope(tree)
+            for node, source in names.selected_sources.values()
+            if isinstance(node, exp.Table) and isinstance(source, NameScope)
+        }
+    except sqlglot.errors.SqlglotError as error:
+        raise SandboxRejectedError(f"Table names do not resolve: {error}") from error
+    # In a recursive CTE's first arm DuckDB reads the real table of that name; sqlglot reports the CTE.
+    for cte in tree.find_all(exp.CTE):
+        if isinstance(cte.this, exp.SetOperation):
+            references -= {id(t) for t in cte.this.left.find_all(exp.Table) if t.name == cte.alias}
+    return references
+
+
 @dataclass(slots=True)
 class SqlSandbox:
     con: duckdb.DuckDBPyConnection
@@ -77,14 +100,12 @@ class SqlSandbox:
             ):
                 raise SandboxRejectedError(f"{type(node).__name__} is not allowed.")
 
-        ctes = {cte.alias_or_name for cte in tree.find_all(exp.CTE)}
+        cte_references = _cte_references(tree)
 
         def scope_table(node: exp.Expression) -> exp.Expression:
-            if not isinstance(node, exp.Table):
+            if not isinstance(node, exp.Table) or id(node) in cte_references:
                 return node
             name = node.name
-            if name in ctes:
-                return node
             if node.db or node.catalog or name not in TABLES:
                 raise SandboxRejectedError(f"Table {node.sql()} is not in the catalog.")
             column = TABLES[name].scope_column
@@ -93,7 +114,7 @@ class SqlSandbox:
             inner = exp.select("*").from_(name).where(exp.column(column).eq(exp.Literal.string(self.scope.borough)))
             return exp.Subquery(this=inner, alias=exp.TableAlias(this=exp.to_identifier(node.alias or name)))
 
-        tree = tree.transform(scope_table)
+        tree = tree.transform(scope_table, copy=False)
 
         if isinstance(tree, exp.Select) and tree.args.get("limit") is None:
             tree = tree.limit(self.budget.max_rows + 1)

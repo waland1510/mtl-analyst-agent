@@ -62,6 +62,8 @@ async def ask(args: argparse.Namespace) -> int:
         if a.approved is None:
             print(f"  awaiting approval {a.id}: {a.tool} {a.arguments}")
             print(f"  → python -m mtl_analyst ask --approve {run.id}/{a.id}")
+    if run.scope_note:
+        print(f"  scope: {run.scope_note}")
     for s in run.kept:
         print(f"  {s}")
     for d in run.dropped:

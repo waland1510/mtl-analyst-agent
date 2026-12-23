@@ -1,4 +1,7 @@
+import pytest
+
 from mtl_analyst.answer import Answer, split_sentences, verify
+from mtl_analyst.scope import Scope
 from mtl_analyst.tools import StoredResult
 
 R1 = StoredResult(
@@ -68,3 +71,61 @@ def test_numbers_the_model_wrote_into_the_cited_sql_are_free():
     )
 
     assert verdict.passed
+
+
+SCOPED = StoredResult(
+    "R1",
+    "select borough, sum(trips) as trips from daily_borough",
+    "",
+    ["borough", "trips"],
+    [["Ville-Marie", 3521715]],
+    False,
+)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Ville-Marie was the busiest borough in 2025, with 3,521,715 trips [R1].",
+        "The busiest borough was Ville-Marie with 3521715 trips [R1].",
+        "The busiest borough in 2025 was Ville-Marie with 3,521,715 trips. [R1]",
+        "Ville-Marie was the busiest in 2025 with 3,521,715 trips [R1].",
+        "Ville-Marie is the borough with the most trips [R1].",
+        "Ville-Marie had more trips than any other borough [R1].",
+        "Ville-Marie ranked first among all boroughs [R1].",
+    ],
+)
+def test_a_scoped_run_cannot_rank_boroughs(text):
+    verdict = verify(Answer(text=text), [SCOPED], scope=Scope("Ville-Marie"))
+
+    assert not verdict.kept
+    assert "only sees Ville-Marie" in verdict.dropped[0][1]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Ville-Marie had 3,521,715 trips in 2025 [R1].",
+        "This data covers only Ville-Marie, so I cannot say which borough was the busiest.",
+        "It isn't possible to name the busiest borough from this data.",
+        "The busiest station in the borough is Ottawa / Young.",
+        "The busiest station in Ville-Marie is Ottawa / Young.",
+        "Ottawa / Young in Ville-Marie is the busiest station.",
+    ],
+)
+def test_a_scoped_run_keeps_claims_about_its_own_borough(text):
+    assert verify(Answer(text=text), [SCOPED], scope=Scope("Ville-Marie")).passed
+
+
+def test_a_scoped_run_can_rank_destination_boroughs():
+    ends = StoredResult(
+        "R1", "select end_borough, count(*) as n from trips group by 1", "", ["end_borough", "n"], [], False
+    )
+
+    assert verify(
+        Answer(text="Ville-Marie was the top destination borough [R1]."), [ends], scope=Scope("Ville-Marie")
+    ).passed
+
+
+def test_the_city_can_rank_boroughs():
+    assert verify(Answer(text="Le Plateau-Mont-Royal was the busiest borough [R1]."), [R1], scope=Scope()).passed
