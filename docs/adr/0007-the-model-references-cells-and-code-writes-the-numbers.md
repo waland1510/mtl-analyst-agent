@@ -25,7 +25,8 @@ dropped, with the reason, when:
 - it types a number or a number word instead of a reference. The data
   year, a question's number beside a reference, and "top 10" for a 10-row
   result are allowed;
-- a value does not follow the name of its own row;
+- the nearest name before a value is not its own row's. Names may follow
+  their numbers when every number has one ("5 in summer and 3 in winter");
 - it says busiest, lowest or second about a row that does not rank there.
   The last row of a `LIMIT` list is not the lowest, and a single filtered
   row is not the highest;
@@ -49,8 +50,16 @@ have a test:
 
 It also showed true sentences being dropped: the busiest hour, "17:00",
 plurals, and a unit written after a format that already writes it. Seven
-of the first 24 answers had a sentence rejected. This does not replace the
-Azure evals, which have not been rerun since.
+of the first 24 answers had a sentence rejected.
+
+Then `gpt-5-mini` ran the seven eval cases on Azure. The first run passed
+six: it wrote `{R1.median_s}` for a one-row result, and the rejection was
+too vague to act on. A row may now be left out when there is only one, and
+the reasons say what to write instead. Harder questions showed a format
+put after the braces, which left seconds labelled as minutes, and "15.3 in
+summer and 15.5 in winter", where the names follow the numbers. After
+those fixes three rounds passed 21 of 21; `azure-20261223` is the first of
+them.
 
 ## Rejected
 

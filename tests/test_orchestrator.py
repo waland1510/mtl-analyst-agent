@@ -87,7 +87,7 @@ async def test_a_wrong_number_is_dropped_not_shown(tmp_path):
     assert run.kept == ["The second busiest was Ville-Marie [R1]."]
     assert "9,999,999" in run.dropped[0]["reason"]
     assert [e.detail for e in run.events if e.kind == "critic"] == [
-        "1 rejected; sent back once",
+        "1 rejected; sent back once: writes 9,999,999 instead of referencing a result",
         "1 kept, 1 dropped",
     ]
 

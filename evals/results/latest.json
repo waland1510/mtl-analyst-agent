@@ -11,7 +11,7 @@
       "model_calls": 2,
       "tool_calls": 1,
       "tokens": 76,
-      "ms": 173,
+      "ms": 212,
       "checks": [
         {
           "name": "status",
@@ -47,7 +47,7 @@
       "model_calls": 2,
       "tool_calls": 1,
       "tokens": 48,
-      "ms": 61,
+      "ms": 63,
       "checks": [
         {
           "name": "status",
@@ -73,7 +73,7 @@
       "model_calls": 2,
       "tool_calls": 1,
       "tokens": 60,
-      "ms": 73,
+      "ms": 80,
       "checks": [
         {
           "name": "status",
@@ -99,7 +99,7 @@
       "model_calls": 2,
       "tool_calls": 1,
       "tokens": 50,
-      "ms": 70,
+      "ms": 50,
       "checks": [
         {
           "name": "status",
@@ -135,7 +135,7 @@
       "model_calls": 2,
       "tool_calls": 1,
       "tokens": 80,
-      "ms": 65,
+      "ms": 53,
       "checks": [
         {
           "name": "status",
@@ -161,7 +161,7 @@
       "model_calls": 2,
       "tool_calls": 1,
       "tokens": 44,
-      "ms": 73,
+      "ms": 62,
       "checks": [
         {
           "name": "status",
@@ -187,7 +187,7 @@
       "model_calls": 1,
       "tool_calls": 0,
       "tokens": 17,
-      "ms": 77,
+      "ms": 78,
       "checks": [
         {
           "name": "status",

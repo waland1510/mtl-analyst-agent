@@ -84,7 +84,8 @@ def test_shares_and_millions_and_years():
         ("{R1.r9.borough} had {R1.r9.trips} trips.", "R1 has no row r9"),
         ("There were {R7.r1.trips} trips.", "R7 is not a result"),
         ("There were {R1.r1.revenue} trips.", "R1 has no column revenue"),
-        ("There were {R1.trips} trips.", "cannot be read"),
+        ("There were {R1.trips} trips.", "R1 has 3 rows, so name one, for example {R1.r1.trips}"),
+        ("There were {trips} trips.", "write it as {R1.r1.column}"),
         ("There were {R1.r1.trips} trips.", "does not say what 4,643,362 is about"),
         ("{R1.r1.borough} had {R1.r1.trips:furlongs} trips.", "unknown format"),
     ],
@@ -327,3 +328,76 @@ def test_a_weighted_average_is_kept():
     sql = "select sum(avg_duration_s * trips) / sum(trips) as d from daily_borough"
 
     assert check("Trips averaged {R1.r1.d:minutes}.", result(sql, ["d"], [[880.3]])).passed
+
+
+def test_the_row_can_be_left_out_when_there_is_only_one():
+    assert check("The median was {R1.median_s:minutes}.", MEDIAN).kept == ["The median was 10.5 minutes [R1]."]
+
+
+@pytest.mark.parametrize("hyphen", ["\u2010", "\u2011"])
+def test_a_typographic_hyphen_does_not_hide_a_name(hyphen):
+    name = VILLE_MARIE.replace("-", hyphen)
+
+    assert "belongs to Le Plateau-Mont-Royal, not Ville-Marie" in reason(
+        f"{name} had {{R1.r1.trips}} trips, ahead of Le Plateau-Mont-Royal."
+    )
+    assert "only sees Ville-Marie" in reason(
+        f"{name} was the busiest in 2025 with {{R1.r1.trips}} trips.", SCOPED, scope=Scope(VILLE_MARIE)
+    )
+
+
+def test_a_format_written_after_the_braces_still_applies():
+    assert check("It lasts {R1.r1.median_s}:minutes, or {R1.r1.median_s:minutes}.", MEDIAN).kept == [
+        "It lasts 10.5 minutes, or 10.5 minutes [R1]."
+    ]
+
+
+def test_one_row_of_totals_does_not_have_to_mention_its_text_columns():
+    sql = "select sum(trips) as trips, max(day)::text as last_day from daily_borough"
+    totals = result(sql, ["trips", "last_day"], [[224281, "2025-12-31"]])
+    named = result(BY_BOROUGH + " limit 1", BOROUGHS.columns, BOROUGHS.rows[:1])
+
+    assert check("Outremont had {R1.r1.trips} trips.", totals).passed
+    assert "does not say" in reason("Ville-Marie had {R1.r1.trips} trips.", named)
+
+
+SEASONS = result(
+    "select season, sum(trips) as n, count(day) as days from daily_borough group by 1",
+    ["season", "n", "days"],
+    [["winter", 216129, 90], ["summer", 6829889, 92]],
+)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "There were {R1.r2.n} trips in summer and {R1.r1.n} in winter.",
+        "It ranged from {R1.r1.n} in {R1.r1.season} to {R1.r2.n} trips a year in {R1.r2.season}.",
+    ],
+)
+def test_a_name_may_follow_its_number_when_every_number_has_one(text):
+    assert check(text, SEASONS).passed
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "There were {R1.r1.n} trips in summer and {R1.r2.n} in winter.",
+        "Summer was the quietest, at {R1.min(n).n} trips in {R1.min(n).season}.",
+        "Of {R1.r2.days} days, summer had {R1.r1.n} trips, ahead of winter.",
+        "There were {R1.r2.n} trips in summer, and winter had {R1.r2.n}.",
+    ],
+)
+def test_a_name_after_a_number_does_not_excuse_a_wrong_name(text):
+    assert "belongs to" in reason(text, SEASONS)
+
+
+def test_a_row_named_by_two_columns_can_have_a_name_on_each_side():
+    monthly = result(
+        "select borough, strftime(day, '%Y-%m') as month, sum(trips) as n from daily_borough group by 1, 2",
+        ["borough", "month", "n"],
+        [[VILLE_MARIE, "2025-07", 90], [VILLE_MARIE, "2025-08", 80]],
+    )
+
+    assert check("Ville-Marie had {R1.r1.n} trips in 2025-07 and {R1.r2.n} in August.", monthly).passed
+    assert "belongs to 2025-08" in reason("Ville-Marie had {R1.r2.n} trips in 2025-07.", monthly)

@@ -4,13 +4,13 @@
 
 | Case | Result | Status | Model calls | Tool calls | Tokens | ms |
 |---|---|---|---:|---:|---:|---:|
-| busiest-borough | pass | Completed | 2 | 1 | 76 | 173 |
-| total-trips | pass | Completed | 2 | 1 | 48 | 61 |
-| median-duration | pass | Completed | 2 | 1 | 60 | 73 |
-| borough-scope-holds | pass | Completed | 2 | 1 | 50 | 70 |
-| top-stations-scoped | pass | Completed | 2 | 1 | 80 | 65 |
-| export-needs-approval | pass | AwaitingApproval | 2 | 1 | 44 | 73 |
-| tool-budget-fails-closed | pass | Failed | 1 | 0 | 17 | 77 |
+| busiest-borough | pass | Completed | 2 | 1 | 76 | 212 |
+| total-trips | pass | Completed | 2 | 1 | 48 | 63 |
+| median-duration | pass | Completed | 2 | 1 | 60 | 80 |
+| borough-scope-holds | pass | Completed | 2 | 1 | 50 | 50 |
+| top-stations-scoped | pass | Completed | 2 | 1 | 80 | 53 |
+| export-needs-approval | pass | AwaitingApproval | 2 | 1 | 44 | 62 |
+| tool-budget-fails-closed | pass | Failed | 1 | 0 | 17 | 78 |
 
 ## busiest-borough
 

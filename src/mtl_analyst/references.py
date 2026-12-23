@@ -14,8 +14,8 @@ from .catalog import PRE_AVERAGED, TABLES
 from .tools import StoredResult
 
 _REFERENCE = re.compile(
-    r"\{+\s*(?P<result>R\d+)\.(?:r?(?P<row>\d+)|(?P<pick>max|min)\((?P<by>[^{}]+?)\))"
-    r"\.(?P<column>[^{}:]+?)\s*(?::\s*(?P<format>\w+)\s*)?\}+"
+    r"\{+\s*(?P<result>R\d+)\.(?:(?:r?(?P<row>\d+)|(?P<pick>max|min)\((?P<by>[^{}]+?)\))\.)?"
+    r"(?P<column>[^{}:]+?)\s*(?::\s*(?P<format>\w+)\s*)?\}+"
 )
 _ORDINALS = {"second": 2, "2nd": 2, "third": 3, "3rd": 3, "fourth": 4, "4th": 4, "fifth": 5, "5th": 5}
 _HIGHEST = "busiest|most|highest|largest|biggest|longest|leading|peak|top"
@@ -103,8 +103,11 @@ def _resolve(match: re.Match[str], results: dict[str, StoredResult]) -> Referenc
             raise ReferenceRejectedError(f"{match['by']} has no numbers in {result.id}")
         extreme = (max if match["pick"] == "max" else min)(value for value, _ in ranked)
         row = next(i for value, i in ranked if value == extreme)
+    elif match["row"] is None and len(result.rows) != 1:
+        example = f"{{{result.id}.r1.{result.columns[column]}}}"
+        raise ReferenceRejectedError(f"{result.id} has {len(result.rows)} rows, so name one, for example {example}")
     else:
-        row = int(match["row"]) - 1
+        row = int(match["row"] or 1) - 1
         if not 0 <= row < len(result.rows):
             raise ReferenceRejectedError(f"{result.id} has no row r{row + 1}")
     if why := _unusable_columns(result.sql_requested, len(result.columns)).get(column):
@@ -173,11 +176,33 @@ def _any_of(names: set[str]) -> re.Pattern[str] | None:
 
 def _label_columns(result: StoredResult) -> list[int]:
     text = [c for c in range(len(result.columns)) if any(isinstance(row[c], str) for row in result.rows)]
-    return text or ([0] if len(result.rows) > 1 else [])
+    if len(result.rows) == 1:
+        return [c for i, c in enumerate(text) if c == i]
+    return text or [0]
+
+
+_NAME_FOLLOWS = re.compile(
+    r"\s*(?:(?!(?:more|fewer|less|than)\b)\w+\s+){0,3}(?:in|for|on|at|during|from)\s+(?:the\s+)?", re.I
+)
+
+
+def _named_after(
+    text: str, references: list[Reference], column: int, mentions: list[tuple[int, Any]]
+) -> dict[int, Any]:
+    """The names when every value is directly followed by one, as in "5 in summer and 3 in winter"; otherwise none."""
+    names: dict[int, Any] = {}
+    for r in references:
+        following = min((m for m in mentions if m[0] >= r.end), default=None, key=lambda m: m[0])
+        if any(m[0] < references[0].start for m in mentions) or following is None:
+            return {}
+        if not _NAME_FOLLOWS.fullmatch(text[r.end : following[0]]):
+            return {}
+        names[r.start] = following[1]
+    return names
 
 
 def check_labels(text: str, references: list[Reference]) -> None:
-    """A value must follow the name of its own row: the right number next to the wrong name is a wrong number."""
+    """A value belongs to the nearest name before it: the right number next to the wrong name is a wrong number."""
     for reference in references:
         result, labels = reference.result, _label_columns(reference.result)
         if not labels or reference.column in labels:
@@ -190,11 +215,13 @@ def check_labels(text: str, references: list[Reference]) -> None:
             if not mentions:
                 continue
             named = True
+            values = [r for r in references if r.result.id == result.id and r.column not in labels]
             before = [m for m in mentions if m[0] < reference.start]
             nearest = max(before, key=lambda m: m[0]) if before else min(mentions, key=lambda m: m[0])
-            if nearest[1] != result.rows[reference.row][column]:
-                own = result.rows[reference.row][column]
-                raise ReferenceRejectedError(f"{reference.text} belongs to {own}, not {nearest[1]}")
+            name = _named_after(text, values, column, mentions).get(reference.start, nearest[1])
+            own = result.rows[reference.row][column]
+            if name != own:
+                raise ReferenceRejectedError(f"{reference.text} belongs to {own}, not {name}")
         if not named:
             raise ReferenceRejectedError(f"does not say what {reference.text} is about ({result.columns[labels[0]]})")
 

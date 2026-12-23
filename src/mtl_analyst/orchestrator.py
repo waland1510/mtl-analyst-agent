@@ -235,7 +235,8 @@ class Orchestrator:
             )
         if "numbers" not in sent_back and verdict.dropped:
             sent_back.add("numbers")
-            trace.record("critic", "numbers", detail=f"{len(verdict.dropped)} rejected; sent back once")
+            reasons = "; ".join(why for _, why in verdict.dropped)
+            trace.record("critic", "numbers", detail=f"{len(verdict.dropped)} rejected; sent back once: {reasons}")
             rejected = "\n".join(f"- {sentence} ({why})" for sentence, why in verdict.dropped)
             return (
                 f"These sentences were rejected and will not be shown:\n{rejected}\n"

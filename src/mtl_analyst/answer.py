@@ -94,10 +94,15 @@ def numbers_in(text: str) -> set[str]:
 _REPEATED_UNIT = re.compile(
     r"(?<=:million\}) millions?\b|(?<=:minutes\}) minutes?\b|(?<=:pct\})(?:\s?%| ?percent\b)", re.IGNORECASE
 )
+_FORMAT_OUTSIDE = re.compile(r"(?<!:pct)(?<!:million)(?<!:minutes)\}+:(pct|million|minutes)\b")
 _ON_THE_HOUR = re.compile(r"(?<=\0):00\b")
 
 
+_TYPOGRAPHIC_HYPHENS = str.maketrans("\u2010\u2011", "--")
+
+
 def split_sentences(text: str) -> list[str]:
+    text = _FORMAT_OUTSIDE.sub(r":\1}", text.translate(_TYPOGRAPHIC_HYPHENS))
     lines = (_BULLET.sub("", line.strip()) for line in _REPEATED_UNIT.sub("", _CITATION.sub("", text)).splitlines())
     return [s.strip() for line in lines for s in _SPLIT.split(line) if s.strip()]
 
@@ -124,7 +129,7 @@ def _check(sentence: str, results: list[StoredResult], question_numbers: set[str
     references = resolve(sentence, {r.id: r for r in results})
     own_words = _ON_THE_HOUR.sub("", mask(sentence, references, results))
     if "{" in own_words or "}" in own_words:
-        raise ReferenceRejectedError("has a reference that cannot be read")
+        raise ReferenceRejectedError("has a reference that cannot be read; write it as {R1.r1.column}")
     if typed := _typed_numbers(own_words, results, question_numbers if references else set()):
         raise ReferenceRejectedError(f"writes {', '.join(typed)} instead of referencing a result")
     if not _DECLINES.search(own_words) and not sentence.endswith(":"):

@@ -51,4 +51,6 @@ each layer alone; `tests/test_answer.py` covers the claims. The eval
 Each run loads its own database instead of sharing one. The ranking check
 is a pattern over English sentences: a paraphrase or a French answer can
 get past it, and then the scope note is what tells the reader.
-`azure-20261020` predates this change and has not been rerun.
+`azure-20261020` predates this change; `azure-20261223` is the rerun. Even
+when told its scope, `gpt-5-mini` usually calls its own borough the busiest
+in its first answer, and corrects it when the critic sends that back.
