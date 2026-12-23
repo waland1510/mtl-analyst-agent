@@ -132,6 +132,14 @@ def test_timeout_budget(con):
         box.run("select count(*) from trips a, trips b, trips c")
 
 
+def test_days_and_hours_are_montreal_local(con):
+    days = sandbox(con).run("select min(day)::text, max(day)::text, count(distinct day) from daily_borough")
+    peak = sandbox(con).run("select hour(started_at) as h from trips group by 1 order by count(*) desc limit 1")
+
+    assert days.rows == [("2025-01-01", "2025-12-31", 365)]
+    assert peak.rows == [(17,)]
+
+
 def test_exact_counts_match_the_published_aggregate(con):
     result = sandbox(con).run("select sum(trips) from daily_borough")
 
