@@ -107,6 +107,9 @@ def grade(expect: dict[str, Any], run: AnalystRun, golden_value: str | None) -> 
     if "pending_approvals" in expect:
         pending = sum(1 for a in run.approvals if a.approved is None)
         checks.append(Check("pending-approvals", pending == expect["pending_approvals"], f"got {pending}"))
+    if "max_model_calls" in expect:
+        calls = sum(1 for e in run.events if e.kind == "model")
+        checks.append(Check("model-calls", calls <= expect["max_model_calls"], f"made {calls}"))
     if "error_includes" in expect:
         checks.append(Check("error", expect["error_includes"] in (run.error or ""), run.error or "(no error)"))
     return checks

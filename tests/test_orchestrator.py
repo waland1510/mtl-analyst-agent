@@ -5,6 +5,7 @@ import pytest
 from mtl_analyst.fakes import ScriptedChatClient
 from mtl_analyst.orchestrator import Orchestrator, RunStore
 from mtl_analyst.runtime import RunBudget
+from mtl_analyst.sandbox import QueryBudget
 from mtl_analyst.scope import Scope
 from mtl_analyst.tools import Exporter
 
@@ -94,6 +95,32 @@ async def test_sandbox_rejection_fails_the_run_closed(tmp_path):
     assert run.status == "Failed"
     assert "Only SELECT" in run.error or "not allowed" in run.error
     assert run.results == []
+    assert [e.kind for e in run.events] == ["model", "tool"]
+
+
+async def test_a_query_timeout_ends_the_run(tmp_path, monkeypatch):
+    monkeypatch.setattr("mtl_analyst.orchestrator.QueryBudget", lambda **kw: QueryBudget(timeout_s=0.05, **kw))
+    slow = "select count(*) from trips a, trips b, trips c"
+    run = await make(tmp_path, ScriptedChatClient(sql_override=slow)).start(Scope(), "total trips")
+
+    assert run.status == "Failed"
+    assert "exceeded" in run.error
+    assert sum(1 for e in run.events if e.kind == "model") == 1
+
+
+async def test_a_query_with_a_mistake_is_recorded_and_can_be_retried(tmp_path):
+    class Corrects(ScriptedChatClient):
+        async def _inner_get_response(self, **kwargs):
+            failed = any(c.type == "function_result" for m in kwargs["messages"] for c in m.contents)
+            self.sql_override = None if failed else "select nope from trips"
+            return await super()._inner_get_response(**kwargs)
+
+    run = await make(tmp_path, Corrects()).start(Scope(), "How many trips in total?")
+
+    assert run.status == "Completed"
+    tools = [e for e in run.events if e.kind == "tool"]
+    assert len(tools) == 2
+    assert "failed: BinderException" in tools[0].detail and "failed" not in tools[1].detail
 
 
 async def test_tool_budget_fails_closed(tmp_path):
@@ -114,6 +141,7 @@ async def test_tool_budget_fails_closed(tmp_path):
 
     assert run.status == "Failed"
     assert "tool calls" in run.error
+    assert sum(1 for e in run.events if e.kind == "model") == 4
     assert sum(1 for e in run.events if e.kind == "tool") <= 3
 
 

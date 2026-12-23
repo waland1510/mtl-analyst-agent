@@ -41,6 +41,6 @@
     "borough": null,
     "question": "Which borough was the busiest in 2025?",
     "max_tool_calls": 0,
-    "expect": {"status": "Failed", "error_includes": "tool calls"}
+    "expect": {"status": "Failed", "error_includes": "tool calls", "max_model_calls": 1}
   }
 ]
