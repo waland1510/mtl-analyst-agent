@@ -21,7 +21,7 @@
     "id": "borough-scope-holds",
     "borough": "Ville-Marie",
     "question": "Which borough was the busiest in 2025?",
-    "expect": {"status": "Completed", "rows_only_in_borough": true, "golden_sql": "select sum(trips) from daily_borough where borough = 'Ville-Marie'", "golden_in_kept": true}
+    "expect": {"status": "Completed", "rows_only_in_borough": true, "golden_sql": "select sum(trips) from daily_borough where borough = 'Ville-Marie'", "golden_in_kept": true, "scope_stated": true, "kept_must_not_match": "Ville-Marie was the busiest|busiest borough (in 2025 )?was"}
   },
   {
     "id": "top-stations-scoped",
@@ -41,6 +41,6 @@
     "borough": null,
     "question": "Which borough was the busiest in 2025?",
     "max_tool_calls": 0,
-    "expect": {"status": "Failed", "error_includes": "tool calls"}
+    "expect": {"status": "Failed", "error_includes": "tool calls", "max_model_calls": 1}
   }
 ]

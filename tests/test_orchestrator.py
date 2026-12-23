@@ -5,6 +5,7 @@ import pytest
 from mtl_analyst.fakes import ScriptedChatClient
 from mtl_analyst.orchestrator import Orchestrator, RunStore
 from mtl_analyst.runtime import RunBudget
+from mtl_analyst.sandbox import QueryBudget
 from mtl_analyst.scope import Scope
 from mtl_analyst.tools import Exporter
 
@@ -22,7 +23,7 @@ async def test_a_question_runs_sql_and_narrates_verified_numbers(tmp_path):
     assert [e.name for e in run.events if e.kind == "tool"] == ["run_sql"]
     assert run.results[0].columns == ["borough", "trips"]
     assert run.kept and not run.dropped
-    assert "4,643,362" in run.kept[0] or "4643362" in run.kept[0]
+    assert run.kept == ["The busiest borough was Le Plateau-Mont-Royal with 4,643,362 trips [R1]."]
     assert run.chart and run.chart["mark"] == "bar"
     assert run.events[-1].kind == "critic"
 
@@ -36,20 +37,73 @@ async def test_a_borough_scope_only_sees_itself(tmp_path):
     assert "borough = 'Le Plateau-Mont-Royal'" in run.results[0].sql_executed
 
 
+async def test_a_scoped_run_states_its_scope_and_ranks_no_boroughs(tmp_path):
+    orchestrator = make(tmp_path)
+    run = await orchestrator.start(Scope("Ville-Marie"), "Which borough was the busiest in 2025?")
+
+    assert run.kept == ["Ville-Marie had 3,521,715 trips [R1]."]
+    assert "Ville-Marie" in run.scope_note
+    assert '"scope_note":' in (tmp_path / "runs" / f"{run.id}.json").read_text()
+    assert orchestrator.store.load(run.id).scope_note == run.scope_note
+
+
+async def test_a_model_that_ignores_its_scope_is_caught_by_the_critic(tmp_path):
+    def overclaim(question, results):
+        return json.dumps({"text": "{R1.r1.borough} was the busiest borough in 2025, with {R1.r1.trips} trips."})
+
+    run = await make(tmp_path, ScriptedChatClient(final_json=overclaim)).start(
+        Scope("Ville-Marie"), "Which borough was the busiest in 2025?"
+    )
+
+    assert run.kept == []
+    assert "only sees Ville-Marie" in run.dropped[0]["reason"]
+
+
+async def test_a_city_run_has_no_scope_note(tmp_path):
+    assert (await make(tmp_path).start(Scope(), "Which borough was the busiest?")).scope_note is None
+
+
+async def test_a_shadowing_cte_cannot_widen_a_scoped_run(tmp_path):
+    sql = (
+        "with daily_borough as (select * from daily_borough) "
+        "select borough, sum(trips) as trips from daily_borough group by 1 order by 2 desc"
+    )
+    run = await make(tmp_path, ScriptedChatClient(sql_override=sql)).start(Scope(PLATEAU), "Which borough?")
+
+    assert [row[0] for row in run.results[0].rows] == [PLATEAU]
+
+
 async def test_a_wrong_number_is_dropped_not_shown(tmp_path):
     def lie(question, results):
         return json.dumps(
             {
-                "text": "The busiest borough had 9,999,999 trips [R1]. Ville-Marie came second [R1].",
-                "result_ids": ["R1"],
+                "text": "Le Plateau had 9,999,999 trips. The second busiest was {R1.r2.borough}.",
                 "chart": None,
             }
         )
 
     run = await make(tmp_path, ScriptedChatClient(final_json=lie)).start(Scope(), "Which borough was the busiest?")
 
-    assert run.kept == ["Ville-Marie came second [R1]."]
-    assert "9999999" in run.dropped[0]["reason"]
+    assert run.kept == ["The second busiest was Ville-Marie [R1]."]
+    assert "9,999,999" in run.dropped[0]["reason"]
+    assert [e.detail for e in run.events if e.kind == "critic"] == [
+        "1 rejected; sent back once: writes 9,999,999 instead of referencing a result",
+        "1 kept, 1 dropped",
+    ]
+
+
+async def test_a_rejected_sentence_can_be_corrected_once(tmp_path):
+    answers = iter(["Le Plateau had 4,643,362 trips.", "{R1.r1.borough} had {R1.r1.trips} trips."])
+    heard = []
+
+    def correct(question, results):
+        heard.append(question)
+        return json.dumps({"text": next(answers)})
+
+    run = await make(tmp_path, ScriptedChatClient(final_json=correct)).start(Scope(), "Which borough was the busiest?")
+
+    assert run.kept == ["Le Plateau-Mont-Royal had 4,643,362 trips [R1]."] and not run.dropped
+    assert "writes 4,643,362 instead of referencing a result" in heard[1]
 
 
 async def test_sandbox_rejection_fails_the_run_closed(tmp_path):
@@ -58,6 +112,32 @@ async def test_sandbox_rejection_fails_the_run_closed(tmp_path):
     assert run.status == "Failed"
     assert "Only SELECT" in run.error or "not allowed" in run.error
     assert run.results == []
+    assert [e.kind for e in run.events] == ["model", "tool"]
+
+
+async def test_a_query_timeout_ends_the_run(tmp_path, monkeypatch):
+    monkeypatch.setattr("mtl_analyst.orchestrator.QueryBudget", lambda **kw: QueryBudget(timeout_s=0.05, **kw))
+    slow = "select count(*) from trips a, trips b, trips c"
+    run = await make(tmp_path, ScriptedChatClient(sql_override=slow)).start(Scope(), "total trips")
+
+    assert run.status == "Failed"
+    assert "exceeded" in run.error
+    assert sum(1 for e in run.events if e.kind == "model") == 1
+
+
+async def test_a_query_with_a_mistake_is_recorded_and_can_be_retried(tmp_path):
+    class Corrects(ScriptedChatClient):
+        async def _inner_get_response(self, **kwargs):
+            failed = any(c.type == "function_result" for m in kwargs["messages"] for c in m.contents)
+            self.sql_override = None if failed else "select nope from trips"
+            return await super()._inner_get_response(**kwargs)
+
+    run = await make(tmp_path, Corrects()).start(Scope(), "How many trips in total?")
+
+    assert run.status == "Completed"
+    tools = [e for e in run.events if e.kind == "tool"]
+    assert len(tools) == 2
+    assert "failed: BinderException" in tools[0].detail and "failed" not in tools[1].detail
 
 
 async def test_tool_budget_fails_closed(tmp_path):
@@ -78,6 +158,7 @@ async def test_tool_budget_fails_closed(tmp_path):
 
     assert run.status == "Failed"
     assert "tool calls" in run.error
+    assert sum(1 for e in run.events if e.kind == "model") == 4
     assert sum(1 for e in run.events if e.kind == "tool") <= 3
 
 
@@ -99,7 +180,7 @@ async def test_export_pauses_for_approval_and_a_fresh_process_resumes_it(tmp_pat
 
     assert resumed.status == "Completed"
     assert exporter.exported == [("R1", "answer.csv", 1)]
-    assert "exported" in " ".join(resumed.kept) or "exported" in resumed.answer.text
+    assert resumed.kept == ["There were 14,193,509 trips in 2025 [R1].", "The result was exported."]
     assert any(e.kind == "tool" and e.name == "export_csv" for e in resumed.events)
 
 

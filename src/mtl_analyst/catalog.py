@@ -10,6 +10,8 @@ from pathlib import Path
 
 import duckdb
 
+from .scope import Scope
+
 
 @dataclass(frozen=True, slots=True)
 class TableInfo:
@@ -30,8 +32,8 @@ TABLES: dict[str, TableInfo] = {
             "start_borough": "text",
             "end_station": "text",
             "end_borough": "text",
-            "started_at": "timestamp (UTC)",
-            "ended_at": "timestamp (UTC)",
+            "started_at": "timestamp (Montréal local time)",
+            "ended_at": "timestamp (Montréal local time)",
             "duration_s": "integer seconds",
         },
     ),
@@ -40,11 +42,12 @@ TABLES: dict[str, TableInfo] = {
         "borough",
         "Exact daily trip counts per start borough for all of 2025, computed from every completed trip.",
         {
-            "day": "date",
+            "day": "date (Montréal local)",
             "borough": "text",
             "trips": "integer",
-            "avg_duration_s": "integer seconds",
-            "median_duration_s": "integer seconds",
+            "avg_duration_s": "integer seconds, for that day and borough; to combine rows use "
+            "sum(avg_duration_s * trips) / sum(trips), never avg",
+            "median_duration_s": "integer seconds, for that day and borough; cannot be combined, use trips instead",
         },
     ),
     "stations": TableInfo(
@@ -56,6 +59,9 @@ TABLES: dict[str, TableInfo] = {
 }
 
 
+PRE_AVERAGED = frozenset({"avg_duration_s", "median_duration_s"})
+
+
 def find_data_root(start: Path | None = None) -> Path:
     here = (start or Path(__file__)).resolve()
     for parent in [here, *here.parents]:
@@ -65,12 +71,18 @@ def find_data_root(start: Path | None = None) -> Path:
     raise FileNotFoundError("data/stations.parquet not found above the package")
 
 
-def connect(data_root: Path | None = None) -> duckdb.DuckDBPyConnection:
+def connect(data_root: Path | None = None, *, scope: Scope | None = None) -> duckdb.DuckDBPyConnection:
+    """With a borough scope, only that borough's rows are loaded: no SQL can reach rows that are not there."""
+    borough = scope.borough if scope else None
     root = data_root or find_data_root()
     con = duckdb.connect(database=":memory:")
-    for name in TABLES:
+    for name, table in TABLES.items():
         path = (root / f"{'trips_sample' if name == 'trips' else name}.parquet").as_posix()
-        con.execute(f"create table {name} as select * from read_parquet('{path}')")
+        load = f"create table {name} as select * from read_parquet('{path}')"
+        if borough is None or table.scope_column is None:
+            con.execute(load)
+        else:
+            con.execute(f"{load} where {table.scope_column} = ?", [borough])
     con.execute("set enable_external_access = false")
     return con
 

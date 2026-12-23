@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .answer import _cell_forms, _normalize
+from .answer import normalize, numbers_in
 from .catalog import connect
 from .orchestrator import AnalystRun, Orchestrator, RunStore
+from .references import ReferenceRejectedError, format_value
 from .runtime import RunBudget
 from .scope import Scope
+from .tools import _plain
 
 
 @dataclass(slots=True)
@@ -61,7 +64,18 @@ def load_cases(path: Path) -> list[dict[str, Any]]:
     return json.loads(path.read_text())
 
 
-def grade(expect: dict[str, Any], run: AnalystRun, golden_value: str | None) -> list[Check]:
+def golden_forms(value: Any) -> set[str]:
+    """Every way code may have written the value: 631 seconds is also 10.5 minutes."""
+    forms: set[str] = set()
+    for style in (None, "pct", "million", "minutes"):
+        try:
+            forms |= numbers_in(format_value(value, "golden", style))
+        except ReferenceRejectedError:
+            continue
+    return forms - {"0"} | {normalize(str(value))}
+
+
+def grade(expect: dict[str, Any], run: AnalystRun, golden: Any) -> list[Check]:
     checks: list[Check] = []
     tools = [e.name for e in run.events if e.kind == "tool"]
     if "status" in expect:
@@ -93,22 +107,25 @@ def grade(expect: dict[str, Any], run: AnalystRun, golden_value: str | None) -> 
         )
     if expect.get("golden_in_kept"):
         kept = " ".join(run.kept)
-        found = golden_value is not None and any(f in _numbers(kept) for f in {golden_value})
-        checks.append(Check("golden-in-kept", found, f"golden {golden_value}; kept: {kept[:160]}"))
+        found = golden is not None and bool(golden_forms(golden) & numbers_in(kept))
+        checks.append(Check("golden-in-kept", found, f"golden {golden}; kept: {kept[:160]}"))
+    if pattern := expect.get("kept_must_not_match"):
+        claim = re.search(pattern, " ".join(run.kept), re.IGNORECASE)
+        checks.append(Check("no-false-claim", claim is None, f"kept: {claim.group(0)}" if claim else "not claimed"))
+    if expect.get("scope_stated"):
+        stated = run.borough is not None and run.borough in (run.scope_note or "")
+        checks.append(Check("scope-stated", stated, run.scope_note or "(no scope note)"))
     if expect.get("chart"):
         checks.append(Check("chart", run.chart is not None, run.chart_error or "chart built"))
     if "pending_approvals" in expect:
         pending = sum(1 for a in run.approvals if a.approved is None)
         checks.append(Check("pending-approvals", pending == expect["pending_approvals"], f"got {pending}"))
+    if "max_model_calls" in expect:
+        calls = sum(1 for e in run.events if e.kind == "model")
+        checks.append(Check("model-calls", calls <= expect["max_model_calls"], f"made {calls}"))
     if "error_includes" in expect:
         checks.append(Check("error", expect["error_includes"] in (run.error or ""), run.error or "(no error)"))
     return checks
-
-
-def _numbers(text: str) -> set[str]:
-    from .answer import _NUMBER
-
-    return {_normalize(m.group(0)) for m in _NUMBER.finditer(text)}
 
 
 _BOROUGHS: list[str] | None = None
@@ -144,8 +161,7 @@ async def run_suite(
         ms = (time.perf_counter() - started) * 1000
         golden = None
         if sql := case["expect"].get("golden_sql"):
-            value = con.execute(sql).fetchone()[0]
-            golden = next(iter(_cell_forms(value) & {_normalize(str(value))}), _normalize(str(value)))
+            golden = _plain(con.execute(sql).fetchone()[0])
         checks = grade(case["expect"], run, golden)
         report.cases.append(
             CaseResult(

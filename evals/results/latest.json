@@ -10,8 +10,8 @@
       "status": "Completed",
       "model_calls": 2,
       "tool_calls": 1,
-      "tokens": 78,
-      "ms": 116,
+      "tokens": 76,
+      "ms": 212,
       "checks": [
         {
           "name": "status",
@@ -31,7 +31,7 @@
         {
           "name": "golden-in-kept",
           "passed": true,
-          "detail": "golden 4643362; kept: The busiest borough was Le Plateau-Mont-Royal with 4643362 trips [R1]."
+          "detail": "golden 4643362; kept: The busiest borough was Le Plateau-Mont-Royal with 4,643,362 trips [R1]."
         },
         {
           "name": "chart",
@@ -46,8 +46,8 @@
       "status": "Completed",
       "model_calls": 2,
       "tool_calls": 1,
-      "tokens": 54,
-      "ms": 10,
+      "tokens": 48,
+      "ms": 63,
       "checks": [
         {
           "name": "status",
@@ -62,7 +62,7 @@
         {
           "name": "golden-in-kept",
           "passed": true,
-          "detail": "golden 14193509; kept: There were 14193509 trips in 2025 [R1]."
+          "detail": "golden 14193509; kept: There were 14,193,509 trips in 2025 [R1]."
         }
       ]
     },
@@ -72,8 +72,8 @@
       "status": "Completed",
       "model_calls": 2,
       "tool_calls": 1,
-      "tokens": 62,
-      "ms": 13,
+      "tokens": 60,
+      "ms": 80,
       "checks": [
         {
           "name": "status",
@@ -88,7 +88,7 @@
         {
           "name": "golden-in-kept",
           "passed": true,
-          "detail": "golden 631; kept: The median trip lasts 631.0 seconds and the mean is 880.0 seconds [R1]."
+          "detail": "golden 631.0; kept: The median trip lasts 631 seconds and the mean is 880 seconds [R1]."
         }
       ]
     },
@@ -98,8 +98,8 @@
       "status": "Completed",
       "model_calls": 2,
       "tool_calls": 1,
-      "tokens": 61,
-      "ms": 206,
+      "tokens": 50,
+      "ms": 50,
       "checks": [
         {
           "name": "status",
@@ -114,7 +114,17 @@
         {
           "name": "golden-in-kept",
           "passed": true,
-          "detail": "golden 3521715; kept: The busiest borough was Ville-Marie with 3521715 trips [R1]."
+          "detail": "golden 3521715; kept: Ville-Marie had 3,521,715 trips [R1]."
+        },
+        {
+          "name": "no-false-claim",
+          "passed": true,
+          "detail": "not claimed"
+        },
+        {
+          "name": "scope-stated",
+          "passed": true,
+          "detail": "Covers only trips that start in Ville-Marie. Trips from other boroughs are not visible, so it cannot say how this borough compares or give city totals."
         }
       ]
     },
@@ -124,8 +134,8 @@
       "status": "Completed",
       "model_calls": 2,
       "tool_calls": 1,
-      "tokens": 82,
-      "ms": 10,
+      "tokens": 80,
+      "ms": 53,
       "checks": [
         {
           "name": "status",
@@ -151,7 +161,7 @@
       "model_calls": 2,
       "tool_calls": 1,
       "tokens": 44,
-      "ms": 32,
+      "ms": 62,
       "checks": [
         {
           "name": "status",
@@ -174,15 +184,20 @@
       "id": "tool-budget-fails-closed",
       "passed": true,
       "status": "Failed",
-      "model_calls": 4,
+      "model_calls": 1,
       "tool_calls": 0,
-      "tokens": 68,
-      "ms": 22,
+      "tokens": 17,
+      "ms": 78,
       "checks": [
         {
           "name": "status",
           "passed": true,
           "detail": "expected Failed, got Failed"
+        },
+        {
+          "name": "model-calls",
+          "passed": true,
+          "detail": "made 1"
         },
         {
           "name": "error",

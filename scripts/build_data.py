@@ -1,6 +1,7 @@
 """Rebuilds data/*.parquet from the BIXI yearly export.
 
 Run with the path to the unzipped CSV; the full file is 2.8 GB and is not checked in.
+Times are Montréal local; durations are taken in UTC, because the clock change would distort them.
 """
 
 from __future__ import annotations
@@ -19,16 +20,18 @@ def main(csv: str, out: Path) -> None:
           STARTSTATIONNAME as start_station, STARTSTATIONARRONDISSEMENT as start_borough,
           STARTSTATIONLATITUDE as start_lat, STARTSTATIONLONGITUDE as start_lon,
           ENDSTATIONNAME as end_station, ENDSTATIONARRONDISSEMENT as end_borough,
-          to_timestamp(STARTTIMEMS/1000) at time zone 'UTC' as started_at,
-          to_timestamp(ENDTIMEMS/1000) at time zone 'UTC' as ended_at
+          to_timestamp(STARTTIMEMS/1000) at time zone 'UTC' as started_utc,
+          to_timestamp(ENDTIMEMS/1000) at time zone 'UTC' as ended_utc,
+          to_timestamp(STARTTIMEMS/1000) at time zone 'America/Toronto' as started_at,
+          to_timestamp(ENDTIMEMS/1000) at time zone 'America/Toronto' as ended_at
         from read_csv('{csv}', header=true, sample_size=-1)
         """
     )
     con.execute(
         """
-        create table trips as select *, date_diff('second', started_at, ended_at) as duration_s from raw
-        where ended_at is not null and end_station is not null and ended_at > started_at
-          and date_diff('second', started_at, ended_at) < 24*3600
+        create table trips as select *, date_diff('second', started_utc, ended_utc) as duration_s from raw
+        where ended_utc is not null and end_station is not null and ended_utc > started_utc
+          and date_diff('second', started_utc, ended_utc) < 24*3600
         """
     )
     out.mkdir(parents=True, exist_ok=True)

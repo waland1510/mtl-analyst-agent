@@ -27,3 +27,12 @@ class Scope:
     @property
     def label(self) -> str:
         return self.borough or "city"
+
+    @property
+    def note(self) -> str | None:
+        if self.borough is None:
+            return None
+        return (
+            f"Covers only trips that start in {self.borough}. "
+            "Trips from other boroughs are not visible, so it cannot say how this borough compares or give city totals."
+        )

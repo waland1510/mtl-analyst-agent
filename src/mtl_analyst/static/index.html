@@ -23,7 +23,7 @@
   .status { font-weight:600 } .Completed{color:var(--ok)} .AwaitingApproval{color:var(--warn)} .Failed,.Rejected{color:var(--bad)} .Running{color:var(--accent)}
   table { width:100%; border-collapse:collapse; font-size:13px } td,th { padding:3px 6px 3px 0; text-align:left; vertical-align:top; border-top:1px solid var(--line) } td.k { color:var(--muted); white-space:nowrap } td.d { color:var(--muted); word-break:break-word }
   pre { font-size:12px; white-space:pre-wrap; word-break:break-word; margin:4px 0; color:var(--muted) }
-  .kept { margin:4px 0 } .dropped { font-size:13px; color:var(--bad) } .approval { border:1px solid var(--warn); border-radius:6px; padding:10px; margin:8px 0 }
+  .note { color:var(--warn); font-size:13px; margin:0 0 6px } .kept { margin:4px 0 } .dropped { font-size:13px; color:var(--bad) } .approval { border:1px solid var(--warn); border-radius:6px; padding:10px; margin:8px 0 }
   .history a { display:block; font-size:13px; padding:3px 0; color:var(--accent); text-decoration:none } .history a span { color:var(--muted) }
   #chart { width:100% }
 </style>
@@ -42,7 +42,7 @@
   <div class="grid">
     <section><h2>Run <span id="runid"></span></h2><div><span class="status" id="status">—</span> <span id="counters" class="d"></span></div><div id="approvals"></div><div id="error" class="dropped"></div></section>
     <section><h2>Trajectory</h2><table id="events"></table></section>
-    <section style="grid-column:1/-1"><h2>Answer</h2><div id="kept"></div><div id="dropped"></div><div id="chart"></div></section>
+    <section style="grid-column:1/-1"><h2>Answer</h2><div id="scopenote" class="note"></div><div id="kept"></div><div id="dropped"></div><div id="chart"></div></section>
     <section style="grid-column:1/-1"><h2>SQL and rows</h2><div id="results"></div></section>
     <section style="grid-column:1/-1" class="history"><h2>Recent runs</h2><div id="history"></div></section>
   </div>
@@ -75,6 +75,7 @@ function render(run) {
   $('counters').textContent = `${model} model calls · ${tools} tool calls · ${tokens} tokens`; $('error').textContent = run.error || '';
   $('approvals').innerHTML = run.approvals.filter(a => a.approved === null).map(a => `<div class="approval"><b>Approval needed:</b> ${a.tool} <pre>${esc(JSON.stringify(a.arguments))}</pre><button onclick="decide('${a.id}', true)">Approve</button> <button onclick="decide('${a.id}', false)">Reject</button></div>`).join('');
   $('events').innerHTML = run.events.map(e => `<tr><td class="k">${e.kind}</td><td>${esc(e.name)}</td><td class="k">${e.input_tokens + e.output_tokens ? (e.input_tokens + e.output_tokens) + ' tok' : ''}</td><td class="d">${esc((e.detail || '').slice(0, 200))}</td></tr>`).join('');
+  $('scopenote').textContent = run.scope_note || '';
   $('kept').innerHTML = run.kept.map(s => `<div class="kept">${esc(s)}</div>`).join('') || (run.status === 'AwaitingApproval' ? '<div class="d">Paused: a decision is needed above.</div>' : '');
   $('dropped').innerHTML = run.dropped.map(d => `<div class="dropped">dropped: ${esc(d.sentence)} — ${esc(d.reason)}</div>`).join('') + (run.chart_error ? `<div class="dropped">chart rejected: ${esc(run.chart_error)}</div>` : '');
   if (run.chart) { vegaEmbed('#chart', run.chart, {actions: false}); } else { $('chart').innerHTML = ''; }

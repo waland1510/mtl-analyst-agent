@@ -5,11 +5,18 @@ from __future__ import annotations
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from typing import NoReturn
 
-from agent_framework import ChatContext, ChatMiddleware, FunctionInvocationContext, FunctionMiddleware
+from agent_framework import (
+    ChatContext,
+    ChatMiddleware,
+    FunctionInvocationContext,
+    FunctionMiddleware,
+    MiddlewareTermination,
+)
 from pydantic import BaseModel
 
-from .sandbox import SandboxRejectedError
+from .sandbox import QueryBudgetExceededError, SandboxRejectedError
 
 
 class BudgetExceededError(RuntimeError):
@@ -105,10 +112,10 @@ class BudgetedChat(ChatMiddleware):
 
 
 class BudgetedTools(FunctionMiddleware):
-    """The loop reports a tool exception to the model and continues, so a violation is parked on the trace.
+    """The loop reports a tool exception to the model and continues; only MiddlewareTermination stops it.
 
-    The orchestrator raises it after the loop returns. A sandbox rejection is treated the same way:
-    a model that writes a DELETE does not get a second try.
+    So a violation is parked on the trace, the loop is stopped, and the orchestrator raises the violation.
+    A rejected or timed-out query is a violation. SQL with a mistake in it is not: the model may correct it.
     """
 
     def __init__(self, budget: RunBudget, trace: RunTrace) -> None:
@@ -117,19 +124,27 @@ class BudgetedTools(FunctionMiddleware):
 
     async def process(self, context: FunctionInvocationContext, call_next: Callable[[], Awaitable[None]]) -> None:
         if self.trace.tool_calls >= self.budget.max_tool_calls:
-            violation = BudgetExceededError("tool calls", self.budget.max_tool_calls)
-            self.trace.violation = self.trace.violation or violation
-            context.terminate = True
-            raise violation
+            self._stop(BudgetExceededError("tool calls", self.budget.max_tool_calls))
         started = time.perf_counter()
         try:
             await call_next()
-        except SandboxRejectedError as error:
-            self.trace.violation = self.trace.violation or error
-            context.terminate = True
+        except (SandboxRejectedError, QueryBudgetExceededError) as error:
+            self._record(context, started, error)
+            self._stop(error)
+        except Exception as error:
+            self._record(context, started, error)
             raise
+        self._record(context, started)
+
+    def _stop(self, violation: Exception) -> NoReturn:
+        self.trace.violation = self.trace.violation or violation
+        raise MiddlewareTermination(str(violation)) from violation
+
+    def _record(self, context: FunctionInvocationContext, started: float, error: Exception | None = None) -> None:
         args = context.arguments
         detail = ", ".join(
             f"{k}={str(v)[:120]}" for k, v in (args.model_dump() if hasattr(args, "model_dump") else dict(args)).items()
         )
+        if error:
+            detail = f"failed: {type(error).__name__} · {detail}"
         self.trace.record("tool", context.function.name, (time.perf_counter() - started) * 1000, detail=detail)

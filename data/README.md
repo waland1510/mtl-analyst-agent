@@ -12,6 +12,8 @@ unzipped, 14,249,363 rows). Three derived files are checked in, built by
 | `trips_sample.parquet` | 200,000 | Reservoir sample of completed trips, seed 42 |
 
 A trip is "completed" when it has an end station, ends after it starts and
-lasts under 24 hours. Timestamps are UTC. Exact questions go to
+lasts under 24 hours. Days and timestamps are
+Montréal local time; durations are computed in UTC, so the clock changes do
+not distort them. Exact questions go to
 `daily_borough`; distribution questions go to the sample, and the catalog
 says so to the model.

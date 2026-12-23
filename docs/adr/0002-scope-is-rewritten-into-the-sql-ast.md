@@ -1,6 +1,6 @@
 # 2. The scope is rewritten into the SQL AST, not appended to the query
 
-Date: 2026-10-20 · Status: accepted
+Date: 2026-10-20 · Status: accepted, amended by ADR 6
 
 ## Context
 
@@ -39,6 +39,7 @@ wall-clock timeout per query through DuckDB's interrupt.
 
 ## Consequences
 
-The agent can be handed any SQL the model produces. Scope mistakes are
-impossible by construction; what remains to verify is whether the numbers
-the model narrates match the rows that came back, which is the critic's job.
+The agent can be handed any SQL the model produces. What remains to verify
+is whether the numbers the model narrates match the rows that came back,
+which is the critic's job. This record first claimed that scope mistakes
+were impossible by construction; ADR 6 describes the one that was not.

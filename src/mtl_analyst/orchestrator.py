@@ -14,9 +14,9 @@ from pathlib import Path
 from typing import Any
 
 from agent_framework import Agent, AgentSession, Content, Message
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
 
-from .answer import ANSWER_INSTRUCTIONS, Answer, verify
+from .answer import ANSWER_INSTRUCTIONS, Answer, Verdict, numbers_in, verify
 from .catalog import connect
 from .charts import ChartRejectedError, build_vega_lite
 from .runtime import BudgetedChat, BudgetedTools, BudgetExceededError, RunBudget, RunEvent, RunTrace
@@ -61,6 +61,11 @@ class AnalystRun(BaseModel):
     approvals: list[PendingApproval] = Field(default_factory=list)
     paused_session: dict[str, Any] | None = None
     error: str | None = None
+
+    @computed_field
+    @property
+    def scope_note(self) -> str | None:
+        return Scope(self.borough).note
 
     @staticmethod
     def new_id() -> str:
@@ -108,7 +113,6 @@ class Orchestrator:
         self.exporter = exporter or Exporter()
         self.budget = budget or RunBudget()
         self.observer = observer
-        self.con = connect()
 
     async def start(self, scope: Scope, question: str, *, allow_export: bool = False) -> AnalystRun:
         run = AnalystRun(id=AnalystRun.new_id(), borough=scope.borough, question=question, allow_export=allow_export)
@@ -131,8 +135,10 @@ class Orchestrator:
     async def continue_run(self, run: AnalystRun) -> AnalystRun:
         trace = RunTrace(observer=self.observer)
         baseline = len(run.events)
+        scope = Scope(run.borough)
+        con = connect(scope=scope)
         toolbox = AnalystToolbox(
-            SqlSandbox(self.con.cursor(), Scope(run.borough), QueryBudget(max_queries=self.budget.max_tool_calls)),
+            SqlSandbox(con, scope, QueryBudget(max_queries=self.budget.max_tool_calls)),
             self.exporter,
         )
         for record in run.results:
@@ -140,7 +146,7 @@ class Orchestrator:
 
         agent = Agent(
             self.chat_client,
-            ANSWER_INSTRUCTIONS,
+            f"{ANSWER_INSTRUCTIONS}\nScope of this run: {scope.note or 'the whole city.'}",
             name="analyst",
             tools=toolbox.tools(allow_export=run.allow_export),
             middleware=[BudgetedChat(self.budget, trace, "analyst"), BudgetedTools(self.budget, trace)],
@@ -163,7 +169,8 @@ class Orchestrator:
 
             deadline = time.monotonic() + self.budget.max_seconds
             response = await agent.run(messages, session=session, options={"response_format": Answer})
-            for _attempt in range(2):
+            sent_back: set[str] = set()
+            while True:
                 if trace.violation:
                     raise trace.violation
                 if time.monotonic() > deadline:
@@ -172,15 +179,11 @@ class Orchestrator:
                 if response.user_input_requests:
                     break
                 answer = self._parse_answer(response)
-                if not self._export_expected_but_not_called(run, answer, trace):
+                verdict = verify(answer, toolbox.results, numbers_in(run.question), scope)
+                complaint = self._complaint(run, answer, verdict, trace, sent_back)
+                if complaint is None:
                     break
-                trace.record("critic", "action", detail="export expected but export_csv never called; sent back once")
-                response = await agent.run(
-                    "The user asked for an export and you did not call export_csv. Call it now with the result id "
-                    "to export, then answer again. If nothing should be exported, say so explicitly.",
-                    session=session,
-                    options={"response_format": Answer},
-                )
+                response = await agent.run(complaint, session=session, options={"response_format": Answer})
             requests = response.user_input_requests
             if requests:
                 for request in requests:
@@ -198,11 +201,9 @@ class Orchestrator:
                 run.status = "AwaitingApproval"
                 return self._persist(run, trace, baseline)
 
-            answer = self._parse_answer(response)
             run.answer = answer
-            verdict = verify(answer, toolbox.results, allowed_free_numbers=_numbers_in(run.question))
-            run.kept = [s.text for s in verdict.kept]
-            run.dropped = [{"sentence": s.text, "reason": why} for s, why in verdict.dropped]
+            run.kept = verdict.kept
+            run.dropped = [{"sentence": s, "reason": why} for s, why in verdict.dropped]
             trace.record("critic", "numbers", detail=f"{len(verdict.kept)} kept, {len(verdict.dropped)} dropped")
             if answer.chart:
                 result = toolbox.find(answer.chart.result_id)
@@ -218,6 +219,30 @@ class Orchestrator:
             run.status = "Failed"
             run.error = str(error)
             return self._persist(run, trace, baseline)
+        finally:
+            con.close()
+
+    def _complaint(
+        self, run: AnalystRun, answer: Answer, verdict: Verdict, trace: RunTrace, sent_back: set[str]
+    ) -> str | None:
+        """What to tell the model before accepting its answer. Each kind of complaint is made once per turn."""
+        if "action" not in sent_back and self._export_expected_but_not_called(run, answer, trace):
+            sent_back.add("action")
+            trace.record("critic", "action", detail="export expected but export_csv never called; sent back once")
+            return (
+                "The user asked for an export and you did not call export_csv. Call it now with the result id "
+                "to export, then answer again. If nothing should be exported, say so explicitly."
+            )
+        if "numbers" not in sent_back and verdict.dropped:
+            sent_back.add("numbers")
+            reasons = "; ".join(why for _, why in verdict.dropped)
+            trace.record("critic", "numbers", detail=f"{len(verdict.dropped)} rejected; sent back once: {reasons}")
+            rejected = "\n".join(f"- {sentence} ({why})" for sentence, why in verdict.dropped)
+            return (
+                f"These sentences were rejected and will not be shown:\n{rejected}\n"
+                "Answer again in full. Correct each one, running more SQL if you need to, or leave it out."
+            )
+        return None
 
     @staticmethod
     def _export_expected_but_not_called(run: AnalystRun, answer: Answer, trace: RunTrace) -> bool:
@@ -241,17 +266,13 @@ class Orchestrator:
         try:
             return Answer.model_validate_json(text[start : end + 1] if start >= 0 < end else text)
         except ValueError:
-            return Answer(text=text, result_ids=[])
+            return Answer(text=text)
 
     def _persist(self, run: AnalystRun, trace: RunTrace, baseline: int) -> AnalystRun:
         del run.events[baseline:]
         run.events.extend(e.model_copy(update={"sequence": baseline + e.sequence}) for e in trace.events)
         self.store.save(run)
         return run
-
-
-def _numbers_in(text: str) -> set[str]:
-    return set(re.findall(r"\d+", text))
 
 
 def run_to_json(run: AnalystRun) -> str:
