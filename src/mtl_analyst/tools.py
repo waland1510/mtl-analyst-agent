@@ -61,7 +61,7 @@ class AnalystToolbox:
     def run_sql(self, sql: Annotated[str, "A single DuckDB SELECT over the catalog tables."]) -> dict[str, Any]:
         """Run one SELECT and get back a result id with its columns and rows.
 
-        Cite the result id when you state a number.
+        Rows are labelled r1, r2 and so on. Reference a cell as {R1.r2.column} when you state a value.
         """
         result = self.sandbox.run(sql)
         stored = StoredResult(
@@ -76,7 +76,7 @@ class AnalystToolbox:
         return {
             "result_id": stored.id,
             "columns": stored.columns,
-            "rows": stored.rows[:PREVIEW_ROWS],
+            "rows": {f"r{i}": row for i, row in enumerate(stored.rows[:PREVIEW_ROWS], 1)},
             "row_count": len(stored.rows),
             "truncated": stored.truncated,
             "preview_only": len(stored.rows) > PREVIEW_ROWS,

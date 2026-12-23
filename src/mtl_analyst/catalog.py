@@ -45,8 +45,9 @@ TABLES: dict[str, TableInfo] = {
             "day": "date (Montréal local)",
             "borough": "text",
             "trips": "integer",
-            "avg_duration_s": "integer seconds",
-            "median_duration_s": "integer seconds",
+            "avg_duration_s": "integer seconds, for that day and borough; to combine rows use "
+            "sum(avg_duration_s * trips) / sum(trips), never avg",
+            "median_duration_s": "integer seconds, for that day and borough; cannot be combined, use trips instead",
         },
     ),
     "stations": TableInfo(
@@ -56,6 +57,9 @@ TABLES: dict[str, TableInfo] = {
         {"station": "text", "borough": "text", "lat": "double", "lon": "double", "departures_2025": "integer"},
     ),
 }
+
+
+PRE_AVERAGED = frozenset({"avg_duration_s", "median_duration_s"})
 
 
 def find_data_root(start: Path | None = None) -> Path:

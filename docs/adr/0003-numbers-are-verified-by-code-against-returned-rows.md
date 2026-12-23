@@ -1,6 +1,6 @@
 # 3. Every number in an answer is verified by code against the rows that came back
 
-Date: 2026-10-20 · Status: accepted
+Date: 2026-10-20 · Status: accepted; the matching rule is superseded by ADR 7
 
 ## Context
 

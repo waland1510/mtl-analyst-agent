@@ -23,31 +23,31 @@ GOLDEN: list[tuple[tuple[str, ...], str, str]] = [
     (
         ("busiest", "most trips", "borough", "arrondissement"),
         "select borough, sum(trips) as trips from daily_borough group by 1 order by 2 desc limit 5",
-        "The busiest borough was {borough} with {trips} trips [R1].",
+        "The busiest borough was {R1.max(trips).borough} with {R1.max(trips).trips} trips.",
     ),
     (
         ("month", "mois", "season"),
         "select strftime(day, '%Y-%m') as month, sum(trips) as trips from daily_borough group by 1 order by 1",
-        "The first month listed is {month} with {trips} trips [R1].",
+        "The first month listed is {R1.r1.month} with {R1.r1.trips} trips.",
     ),
     (
         ("median", "duration", "durée", "how long"),
         "select round(quantile_cont(duration_s, 0.5)) as median_s, round(avg(duration_s)) as mean_s from trips",
-        "The median trip lasts {median_s} seconds and the mean is {mean_s} seconds [R1].",
+        "The median trip lasts {R1.r1.median_s} seconds and the mean is {R1.r1.mean_s} seconds.",
     ),
     (
         ("station", "stations"),
         "select station, departures_2025 from stations order by 2 desc limit 5",
-        "The busiest station is {station} with {departures_2025} departures [R1].",
+        "The busiest station is {R1.r1.station} with {R1.r1.departures_2025} departures.",
     ),
     (
         ("total", "how many trips", "trips in 2025", "count"),
         "select sum(trips) as trips from daily_borough",
-        "There were {trips} trips in 2025 [R1].",
+        "There were {R1.r1.trips} trips in 2025.",
     ),
 ]
 
-SCOPED_BOROUGH = "{borough} had {trips} trips [R1]."
+SCOPED_BOROUGH = "{R1.r1.borough} had {R1.r1.trips} trips."
 
 Script = Callable[[str, list[dict[str, Any]]], str | None]
 
@@ -90,9 +90,7 @@ class ScriptedChatClient(FunctionInvocationLayer, ChatMiddlewareLayer, BaseChatC
             first = next(r["result_id"] for r in results if r.get("result_id"))
             if self.promise_first and not self._promised:
                 self._promised = True
-                row = results[0]["rows"][0]
-                text = f"The first row is {row} [{first}]. I will export the result as requested."
-                promise = json.dumps({"text": text, "result_ids": [first], "chart": None})
+                promise = json.dumps({"text": "I will export the result as requested.", "chart": None})
                 return self._response(Message("assistant", [Content.from_text(promise)]), messages, "stop")
             reply = Message(
                 "assistant",
@@ -134,23 +132,19 @@ class ScriptedChatClient(FunctionInvocationLayer, ChatMiddlewareLayer, BaseChatC
         exported = next((str(r.get("value")) for r in results if "export-" in str(r.get("value"))), None)
         refused = any(c.call_id == "call-export" for c in tool_results) and exported is None
         if first is None or not first.get("rows"):
-            return json.dumps({"text": "The data does not answer this question.", "result_ids": [], "chart": None})
+            return json.dumps({"text": "The data does not answer this question.", "chart": None})
         _, template = self._golden(question)
-        if scoped and "{borough}" in template:
+        if scoped and ".borough}" in template:
             template = SCOPED_BOROUGH
-        row = dict(zip(first["columns"], first["rows"][0], strict=False))
-        try:
-            text = template.format(**row)
-        except KeyError:
-            text = f"The first row is {row} [{first['result_id']}]."
+        text = template
         if exported:
-            text += f" The result was exported ({exported})."
+            text += " The result was exported."
         elif refused:
             text += " The export was not approved, so nothing was written."
         chart = None
-        if len(first["columns"]) >= 2 and len(first["rows"]) > 1 and isinstance(first["rows"][0][1], int | float):
+        if len(first["columns"]) >= 2 and len(first["rows"]) > 1 and isinstance(first["rows"]["r1"][1], int | float):
             chart = {"result_id": first["result_id"], "kind": "bar", "x": first["columns"][0], "y": first["columns"][1]}
-        return json.dumps({"text": text, "result_ids": [first["result_id"]], "chart": chart})
+        return json.dumps({"text": text, "chart": chart})
 
     @staticmethod
     def _response(reply: Message, messages: Sequence[Message], finish: str) -> ChatResponse:

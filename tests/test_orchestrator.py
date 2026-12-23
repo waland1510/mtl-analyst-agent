@@ -23,7 +23,7 @@ async def test_a_question_runs_sql_and_narrates_verified_numbers(tmp_path):
     assert [e.name for e in run.events if e.kind == "tool"] == ["run_sql"]
     assert run.results[0].columns == ["borough", "trips"]
     assert run.kept and not run.dropped
-    assert "4,643,362" in run.kept[0] or "4643362" in run.kept[0]
+    assert run.kept == ["The busiest borough was Le Plateau-Mont-Royal with 4,643,362 trips [R1]."]
     assert run.chart and run.chart["mark"] == "bar"
     assert run.events[-1].kind == "critic"
 
@@ -41,7 +41,7 @@ async def test_a_scoped_run_states_its_scope_and_ranks_no_boroughs(tmp_path):
     orchestrator = make(tmp_path)
     run = await orchestrator.start(Scope("Ville-Marie"), "Which borough was the busiest in 2025?")
 
-    assert run.kept == ["Ville-Marie had 3521715 trips [R1]."]
+    assert run.kept == ["Ville-Marie had 3,521,715 trips [R1]."]
     assert "Ville-Marie" in run.scope_note
     assert '"scope_note":' in (tmp_path / "runs" / f"{run.id}.json").read_text()
     assert orchestrator.store.load(run.id).scope_note == run.scope_note
@@ -49,7 +49,7 @@ async def test_a_scoped_run_states_its_scope_and_ranks_no_boroughs(tmp_path):
 
 async def test_a_model_that_ignores_its_scope_is_caught_by_the_critic(tmp_path):
     def overclaim(question, results):
-        return json.dumps({"text": "Ville-Marie was the busiest borough in 2025, with 3,521,715 trips [R1]."})
+        return json.dumps({"text": "{R1.r1.borough} was the busiest borough in 2025, with {R1.r1.trips} trips."})
 
     run = await make(tmp_path, ScriptedChatClient(final_json=overclaim)).start(
         Scope("Ville-Marie"), "Which borough was the busiest in 2025?"
@@ -77,16 +77,33 @@ async def test_a_wrong_number_is_dropped_not_shown(tmp_path):
     def lie(question, results):
         return json.dumps(
             {
-                "text": "The busiest borough had 9,999,999 trips [R1]. Ville-Marie came second [R1].",
-                "result_ids": ["R1"],
+                "text": "Le Plateau had 9,999,999 trips. The second busiest was {R1.r2.borough}.",
                 "chart": None,
             }
         )
 
     run = await make(tmp_path, ScriptedChatClient(final_json=lie)).start(Scope(), "Which borough was the busiest?")
 
-    assert run.kept == ["Ville-Marie came second [R1]."]
-    assert "9999999" in run.dropped[0]["reason"]
+    assert run.kept == ["The second busiest was Ville-Marie [R1]."]
+    assert "9,999,999" in run.dropped[0]["reason"]
+    assert [e.detail for e in run.events if e.kind == "critic"] == [
+        "1 rejected; sent back once",
+        "1 kept, 1 dropped",
+    ]
+
+
+async def test_a_rejected_sentence_can_be_corrected_once(tmp_path):
+    answers = iter(["Le Plateau had 4,643,362 trips.", "{R1.r1.borough} had {R1.r1.trips} trips."])
+    heard = []
+
+    def correct(question, results):
+        heard.append(question)
+        return json.dumps({"text": next(answers)})
+
+    run = await make(tmp_path, ScriptedChatClient(final_json=correct)).start(Scope(), "Which borough was the busiest?")
+
+    assert run.kept == ["Le Plateau-Mont-Royal had 4,643,362 trips [R1]."] and not run.dropped
+    assert "writes 4,643,362 instead of referencing a result" in heard[1]
 
 
 async def test_sandbox_rejection_fails_the_run_closed(tmp_path):
@@ -163,7 +180,7 @@ async def test_export_pauses_for_approval_and_a_fresh_process_resumes_it(tmp_pat
 
     assert resumed.status == "Completed"
     assert exporter.exported == [("R1", "answer.csv", 1)]
-    assert "exported" in " ".join(resumed.kept) or "exported" in resumed.answer.text
+    assert resumed.kept == ["There were 14,193,509 trips in 2025 [R1].", "The result was exported."]
     assert any(e.kind == "tool" and e.name == "export_csv" for e in resumed.events)
 
 
